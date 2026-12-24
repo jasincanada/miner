@@ -10,8 +10,12 @@ so that is a snapshot, not a guarantee.
 
 - Nvidia CUDA 12.4.1 runtime, Ubuntu 22.04
 - SRBMiner-MULTI 3.8.3, PearlHash, MD5-verified at build time
+- XMRig 6.27.0 (CPU, RandomX), SHA256-verified at build time
 - `start.sh`, which refuses to start if `PAYOUT_WALLET` is empty (the image
   defaults it to the baked-in address and `WORKER` to `desktop3070ti`)
+- One CPU miner at a time alongside the GPU miner: XMRig by default, or
+  SRBMiner-MULTI's CPU mode — both binaries are in the image and
+  `start.sh` runs only the selected one (see CPU mining)
 - Automatic GPU intensity and automatic fan. Fan and power flags are opt-in
   (`GPU_FAN`, `GPU_POWER_LIMIT`) and fail on Docker Desktop; set a 290 W cap
   on the host instead (see Power and fan)
@@ -76,8 +80,29 @@ Optional:
   and `-e USE_TLS=false`.
 
 Supply only the Solana address in `PAYOUT_WALLET`; the script adds `SOL:`
-and the worker suffix. Stop with `docker stop pearl-miner`, then remove
+and the worker suffix. An unMineable account alias (for example
+`Pearl-salad`) also works as `PAYOUT_WALLET`; the login is then
+`<alias>.<worker>` with no `SOL:` prefix. Stop with `docker stop pearl-miner`, then remove
 with `docker rm pearl-miner` before reusing that container name.
+
+## CPU mining (RandomX)
+
+The container also mines RandomX on the CPU, on unMineable, under the
+same account as the GPU miner. Both CPU miners are installed in the
+image; `start.sh` runs exactly one of them, supervised next to the GPU
+miner (the first miner to exit takes the container down with its exit
+status, and Docker's restart policy brings the pair back).
+
+- `CPU_MINER` — `xmrig` (default), `srbminer`, or `none`
+- `CPU_WORKER` — default `5900x-cpu`; login is `<alias>.5900x-cpu`
+- `CPU_POOL` — default `rx.unmineable.com:3333`
+- `CPU_THREADS` — default `12`, the standing 6-core / 12-thread budget
+- The CPU miner runs at nice 19 (idle priority) with huge pages off
+
+Measured on the 5900X (Ryzen 9 5900X, 12 threads, no huge pages):
+XMRig about 4–4.5 kH/s (about $0.12/day), SRBMiner-MULTI CPU about
+2,954 H/s (about $0.08/day) — which is why XMRig is the default. Set
+`-e CPU_MINER=srbminer` to switch, or `-e CPU_MINER=none` for GPU only.
 
 ## Power and fan on Docker Desktop (Windows 11 / WSL2)
 
@@ -174,5 +199,6 @@ not the container image tag. The container release number (for example
 ## Fees, in plain terms
 
 - SRBMiner PearlHash dev fee: 3%
+- XMRig donation: 1% by upstream default (the RandomX CPU miner)
 - unMineable: about 1% conversion fee, 0.05 SOL minimum payout, daily
 - This container adds no fee of its own, and it does not phone home

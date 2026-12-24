@@ -15,10 +15,17 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
-    # Optional overrides:
-    # environment:
-    #   PAYOUT_WALLET: YOUR_SOL_ADDRESS
-    #   WORKER: desktop3070ti
+    environment:
+      # unMineable account mining: login is <alias>.<worker> (no SOL: prefix, no address).
+      # The image start.sh treats a value that looks like a Solana address as legacy address mode.
+      PAYOUT_WALLET: Pearl-salad
+      WORKER: desktop3070ti
+      # CPU miner: xmrig (default) | srbminer | none — see start.sh.
+      # CPU_MINER: xmrig
+    # Account-mode start script, kept outside the image so a pull or container
+    # recreation does not fall back to the image's legacy SOL:<address> login.
+    volumes:
+      - ./start.sh:/opt/srbminer/start.sh:ro
 
   # Polls the registry and recreates the miner when :current changes.
   # Scoped to the pearl-miner scope, so it ignores every other container
