@@ -1,0 +1,28 @@
+#cloud-config
+# pxe-host: the PXE service VM on the 5900X (Hyper-V, external switch = LAN).
+# Identity + packages only. All PXE configuration is deployed afterwards
+# from this repo (host/setup-host.sh, image/build-image.sh).
+hostname: pxe-host
+manage_etc_hosts: true
+users:
+  - name: pxeops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKND1oP4zyptq2wfJ+LXxXeJiVJZI5UC7UoslMapYbJj hatch
+package_update: true
+packages:
+  - dnsmasq
+  - ipxe
+  - squashfs-tools
+  - debootstrap
+  - busybox-static
+  - cpio
+  - git
+  - curl
+  - jq
+  - tcpdump
+runcmd:
+  - mkdir -p /srv/pxe/tftp /srv/pxe/www /srv/build
+  - chown -R pxeops:pxeops /srv/pxe /srv/build

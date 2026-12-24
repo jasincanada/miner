@@ -1,0 +1,16 @@
+[Unit]
+Description=XMRig CPU miner (RandomX / unmineable)
+After=network-online.target miner-autodetect.service
+Wants=network-online.target
+Requires=miner-autodetect.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/xmrig-run
+Restart=on-failure
+RestartSec=10
+Nice=19
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target
