@@ -1,0 +1,12 @@
+[Unit]
+Description=PXE boot artifact HTTP server (/srv/pxe/www)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -m http.server 80 --directory /srv/pxe/www --bind 0.0.0.0
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

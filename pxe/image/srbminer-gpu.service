@@ -1,0 +1,15 @@
+[Unit]
+Description=SRBMiner GPU miner (Pearl / unmineable)
+After=network-online.target miner-autodetect.service
+Wants=network-online.target
+Requires=miner-autodetect.service
+ConditionPathExists=/run/miner/gpu-ok
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/srbminer-run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

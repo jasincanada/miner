@@ -1,0 +1,22 @@
+#!ipxe
+# PXE mining boot script. Served by the pxe-host (TFTP), fetched by iPXE
+# after the proxyDHCP exchange. Everything is fetched over HTTP from
+# ${next-server} -- the pxe-host itself -- so no IP is hardcoded anywhere.
+
+dhcp
+
+set srv ${next-server}
+
+# Per-machine override: if boot-<mac>.ipxe exists on the server it wins
+# (use it to pin e.g. miner.hostname=epyc for a specific machine).
+chain http://${srv}/boot-${mac}.ipxe || goto default
+goto default
+
+:default
+# Huge pages ON for this kernel environment (Jas's ruling for the PXE
+# image): 4 x 1G pages for the RandomX dataset + a 2G pool of 2M pages.
+# The root filesystem is fetched into RAM by the initramfs and mounted
+# read-only under a tmpfs overlay: fully diskless, no local drive writes.
+kernel http://${srv}/vmlinuz boot=miner pxe.squashfs=http://${srv}/rootfs.squashfs default_hugepagesz=1G hugepagesz=1G hugepages=4 hugepagesz=2M hugepages=1024 console=tty0 console=ttyS0,115200n8
+initrd http://${srv}/initramfs.img
+boot

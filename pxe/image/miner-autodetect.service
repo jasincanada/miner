@@ -1,0 +1,13 @@
+[Unit]
+Description=Miner autodetect (GPU present? hostname pin?)
+DefaultDependencies=no
+After=local-fs.target
+Before=xmrig.service srbminer-gpu.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/miner-autodetect
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
