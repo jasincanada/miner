@@ -43,17 +43,21 @@ proxyDHCP mode only**:
   information. DNS in dnsmasq is disabled (`port=0`).
 - Boot files ride TFTP (iPXE itself, then `boot.ipxe`); everything big
   (kernel, initramfs, squashfs) rides HTTP. `boot.ipxe` fetches from
-  `${next-server}`, so no IP address is hardcoded anywhere — the host may
-  sit on DHCP like everything else.
+  `${next-server}`, so the boot script hardcodes no server address — the
+  host may sit on DHCP like everything else. The one place a subnet is
+  needed, the dnsmasq proxy range, is not hardcoded either:
+  `setup-host.sh` derives the subnet and netmask from the pxe-host's own
+  LAN interface at setup time and substitutes them into
+  `dnsmasq-pxe.conf` (`__SUBNET__` / `__NETMASK__`, alongside `__IFACE__`).
 
 ## Files
 
 | Path | What |
 | --- | --- |
-| `host/user-data.yaml`, `host/meta-data.yaml` | cloud-init seed for the pxe-host VM |
-| `host/New-PxeHostVm.ps1` | Hyper-V creation scripts (service VM + diskless test VM) |
-| `host/setup-host.sh` | installs the dnsmasq proxy config, iPXE binaries, HTTP service |
-| `host/dnsmasq-pxe.conf` | the proxyDHCP + TFTP configuration |
+| `host/user-data.yaml`, `host/meta-data.yaml` | cloud-init seed templates for the pxe-host VM (user-data carries a key placeholder, never a real key — see below) |
+| `host/New-PxeHostVm.ps1` | Hyper-V creation scripts (service VM + diskless test VM) and `New-PxeSeedVolume`, the seed builder that injects the operator SSH key |
+| `host/setup-host.sh` | installs the dnsmasq proxy config (interface/subnet/netmask derived from the host), iPXE binaries, HTTP service; refuses to run if the seed key placeholder survived |
+| `host/dnsmasq-pxe.conf` | the proxyDHCP + TFTP configuration (placeholders only; values substituted by `setup-host.sh`) |
 | `host/http-pxe.service` | HTTP server for the boot artifacts |
 | `tftp/boot.ipxe` | the iPXE boot script (per-MAC override supported) |
 | `image/build-image.sh` | builds kernel + initramfs + squashfs on the pxe-host |
@@ -69,9 +73,23 @@ publishers' own checksum files (XMRig `SHA256SUMS`, SRBMiner `.md5`):
 XMRig 6.27.0, SRBMiner-MULTI 3.8.3 — the same versions proven in the
 `pearl-miner` container build (PR #25).
 
-The builder's SSH public key is baked into the image at build time if one
-is present on the build host (`~/.ssh/authorized_keys`). No key material
-lives in this repo.
+No key material lives in this repo — no private keys, and no public keys
+either. Both key paths inject at build time, from the operator's own
+files, never from git:
+
+- Client image: the builder's SSH public key is baked into the image at
+  build time if one is present on the build host
+  (`~/.ssh/authorized_keys`, read by `build-image.sh`).
+- pxe-host seed: `host/user-data.yaml` in git contains only the literal
+  placeholder `__PXEOPS_SSH_PUBLIC_KEY__` for the `pxeops` account (which
+  has passwordless sudo, so a committed key would be a baked-in
+  root-equivalent grant). Build the CIDATA seed with `New-PxeSeedVolume`
+  in `host/New-PxeHostVm.ps1`, passing the operator's public key or .pub
+  file: it substitutes the key into the seed copy only, and fails loudly
+  if no key is supplied or the placeholder survives. Never copy
+  `user-data.yaml` onto a seed by hand, and never commit the substituted
+  file. `setup-host.sh` also refuses to run on a host whose `pxeops`
+  authorized_keys still contains the placeholder.
 
 ## Guardrails (standing)
 
@@ -124,3 +142,34 @@ current image, key login as root works — verified live against the
 running pxe-test client, and against the image's own sshd run from the
 build rootfs (Accepted publickey, PAM account success). No defect was
 found in the build script's key handling, and that code is unchanged.
+
+## Review fixes (Code Judge HOLD on 71a6efa, fixed in the follow-up commit)
+
+A code review of head `71a6efa` returned HOLD on two blockers, plus one
+finding taken in the same pass. The design was not changed; the fixes are:
+
+1. **H1 — SSH key in git.** `host/user-data.yaml` committed the operator's
+   public key for `pxeops` (passwordless sudo). The key is out of git:
+   the file now carries the `__PXEOPS_SSH_PUBLIC_KEY__` placeholder, the
+   key is injected at seed-build time by `New-PxeSeedVolume`
+   (`host/New-PxeHostVm.ps1`), which fails loudly if the placeholder
+   would survive, and `setup-host.sh` refuses to run on a host that
+   booted with the placeholder. The "no key material in this repo" claim
+   above is now literally true. (The key that was in git is a *public*
+   key — nothing private was ever committed — but the baked-in grant
+   shape was wrong and is gone.)
+2. **H2 — hostname pin could fail silently.** `miner-autodetect.sh` set a
+   `miner.hostname=*` pin via `hostnamectl`, from a unit that runs before
+   dbus / systemd-hostnamed can be expected (`DefaultDependencies=no`,
+   only `After=local-fs.target`), and ignored the failure. It now writes
+   `/etc/hostname` and calls `hostname` directly, validates the name,
+   and exits non-zero with an error on stderr if the pin cannot be
+   applied — so the pinned worker name (`Pearl-salad.epyc-cpu`) either
+   really applies or the unit fails visibly. Note this pin path is still
+   **unproven on a real boot**: the live VM proof used the MAC-derived
+   name.
+3. **M3 — hardcoded subnet.** `dnsmasq-pxe.conf` hardcoded the proxy
+   range `192.168.1.0,proxy,255.255.255.0` while the docs claimed no
+   hardcoded addresses. The config now carries `__SUBNET__` / `__NETMASK__`
+   placeholders and `setup-host.sh` derives both from the pxe-host's LAN
+   interface at setup time (and fails if a placeholder survives).

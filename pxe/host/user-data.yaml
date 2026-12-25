@@ -2,6 +2,14 @@
 # pxe-host: the PXE service VM on the 5900X (Hyper-V, external switch = LAN).
 # Identity + packages only. All PXE configuration is deployed afterwards
 # from this repo (host/setup-host.sh, image/build-image.sh).
+#
+# NO KEY MATERIAL LIVES IN THIS REPO. The ssh_authorized_keys entry below
+# is the literal placeholder __PXEOPS_SSH_PUBLIC_KEY__. It is replaced with
+# the operator's real SSH public key at seed-build time by New-PxeSeedVolume
+# in host/New-PxeHostVm.ps1, which refuses to build a seed while the
+# placeholder is still present or no key was supplied. Never commit a real
+# key here: pxeops has passwordless sudo, so a committed key is a baked-in
+# root-equivalent grant for anyone who reuses this seed.
 hostname: pxe-host
 manage_etc_hosts: true
 users:
@@ -10,7 +18,7 @@ users:
     shell: /bin/bash
     sudo: "ALL=(ALL) NOPASSWD:ALL"
     ssh_authorized_keys:
-      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKND1oP4zyptq2wfJ+LXxXeJiVJZI5UC7UoslMapYbJj hatch
+      - __PXEOPS_SSH_PUBLIC_KEY__
 package_update: true
 packages:
   - dnsmasq

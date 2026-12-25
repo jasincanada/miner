@@ -44,14 +44,61 @@ function New-PxeTestVm {
 
 # --- CIDATA seed volume -----------------------------------------------------
 # A tiny FAT32 VHD labelled CIDATA carrying user-data / meta-data is the
-# cloud-init NoCloud seed. Fully creatable with built-in PowerShell:
+# cloud-init NoCloud seed.
 #
-#   New-VHD -Path D:\pxe\seed.vhdx -SizeBytes 64MB -Dynamic
-#   $d = Mount-VHD -Path D:\pxe\seed.vhdx -Passthru | Get-Disk | Initialize-Disk -PartitionStyle MBR -PassThru |
-#        New-Partition -UseMaximumSize -AssignDriveLetter | Format-Volume -FileSystem FAT32 -NewFileSystemLabel CIDATA
-#   Copy-Item .\user-data.yaml  <drive>:\user-data
-#   Copy-Item .\meta-data.yaml  <drive>:\meta-data
-#   Dismount-VHD -Path D:\pxe\seed.vhdx
+# NO KEY MATERIAL LIVES IN THIS REPO. user-data.yaml in git contains the
+# literal placeholder __PXEOPS_SSH_PUBLIC_KEY__ where pxeops's SSH public
+# key belongs (pxeops has passwordless sudo, so a real key must never be
+# committed). New-PxeSeedVolume below is the ONLY supported way to build
+# the seed: it injects the operator's real public key at build time and
+# refuses -- loudly -- if no key is supplied, if the key does not look
+# like an SSH public key, or if the placeholder survives substitution.
+# Do not Copy-Item user-data.yaml onto a seed by hand.
+
+function New-PxeSeedVolume {
+    param(
+        [Parameter(Mandatory)] [string] $SeedVhdx,      # path of the seed VHDX to create
+        [Parameter(Mandatory)] [string] $HostDir,       # this repo's pxe/host directory
+        [string] $SshPublicKey,                          # the operator's public key text
+        [string] $SshPublicKeyFile                       # ...or a .pub / authorized_keys file to read it from
+    )
+    if (-not $SshPublicKey -and $SshPublicKeyFile) {
+        $SshPublicKey = (Get-Content -Raw $SshPublicKeyFile).Trim()
+    }
+    if (-not $SshPublicKey) {
+        throw "No SSH public key supplied. Pass -SshPublicKey or -SshPublicKeyFile; the seed is NOT built with the placeholder or with no key."
+    }
+    if ($SshPublicKey -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521)\s+\S+') {
+        throw "Supplied key does not look like an SSH public key. Seed NOT built."
+    }
+    $userData = Get-Content -Raw (Join-Path $HostDir 'user-data.yaml')
+    if ($userData -notmatch '__PXEOPS_SSH_PUBLIC_KEY__') {
+        throw "user-data.yaml does not contain the __PXEOPS_SSH_PUBLIC_KEY__ placeholder -- refusing to guess where the key goes. Seed NOT built."
+    }
+    $userData = $userData.Replace('__PXEOPS_SSH_PUBLIC_KEY__', $SshPublicKey.Trim())
+    if ($userData -match '__PXEOPS_SSH_PUBLIC_KEY__') {
+        throw "Placeholder still present after substitution. Seed NOT built."
+    }
+
+    New-VHD -Path $SeedVhdx -SizeBytes 64MB -Dynamic | Out-Null
+    $drive = Mount-VHD -Path $SeedVhdx -Passthru | Get-Disk |
+        Initialize-Disk -PartitionStyle MBR -PassThru |
+        New-Partition -UseMaximumSize -AssignDriveLetter |
+        Format-Volume -FileSystem FAT32 -NewFileSystemLabel CIDATA
+    try {
+        # cloud-init NoCloud wants the files named exactly user-data / meta-data.
+        Set-Content -NoNewline -Encoding ascii -Path "$($drive.DriveLetter):\user-data" -Value $userData
+        Copy-Item (Join-Path $HostDir 'meta-data.yaml') "$($drive.DriveLetter):\meta-data"
+    } finally {
+        Dismount-VHD -Path $SeedVhdx
+    }
+    Write-Host "Seed built at $SeedVhdx with the operator key injected (key itself is never committed)."
+}
+
+# Usage:
+#   New-PxeSeedVolume -SeedVhdx D:\pxe\seed.vhdx -HostDir <repo>\pxe\host `
+#                     -SshPublicKeyFile $env:USERPROFILE\.ssh\id_ed25519.pub
+#   New-PxeHostVm -OsVhdx D:\pxe\ubuntu.vhdx -SeedVhdx D:\pxe\seed.vhdx
 #
 # --- Cloud image ------------------------------------------------------------
 # Download the generic Ubuntu cloud image (latest LTS) and convert it:
