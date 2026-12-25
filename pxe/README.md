@@ -89,5 +89,38 @@ lives in this repo.
 
 ## Deployment record
 
-Filled in as the deployment is proven; see the PR discussion for the live
-record.
+Proven live Dec 24, 2026: the two-VM test on the 5900X (pxe-host serving,
+pxe-test diskless). The client PXE-booted over the LAN on the router's
+network, autodetect took the CPU path, and XMRig hashed with accepted
+shares and huge pages active.
+
+Four fixes from that deployment were applied by hand inside the pxe-host
+VM at the time and are now folded back into this branch, so the repo
+matches what actually runs:
+
+1. `setup-host.sh` died on Ubuntu 26.04 at the iPXE-binary copy: it ran
+   `find` over `/usr/share/ipxe`, which does not exist on 26.04 (the
+   binaries live in `/usr/lib/ipxe`), and find's non-zero exit tripped
+   `set -e` via pipefail. The script now searches only directories that
+   exist, and completes cleanly end to end.
+2. dnsmasq needed explicit `pxe-service` (BINL) entries: Hyper-V's EDK2
+   firmware PXE stack never acted on the dhcp-boot proxy response alone.
+3. The pxe-service entries are scoped to the firmware's exact vendor
+   class (`PXEClient:Arch:00007` / `00009` / `00000`, all
+   `UNDI:003000`; tags `fwpxe` / `fwbios`). Unscoped, iPXE itself
+   (UNDI 003010) matched and looped; iPXE stays governed by
+   `dhcp-boot=tag:ipxe,boot.ipxe`.
+4. `boot.ipxe` is also served as `autoexec.ipxe` (iPXE's fallback
+   name), and the TFTP-root files are chmod 644 — a 640 root-owned copy
+   was not readable on the TFTP daemon's serving path. Packaged in both
+   `setup-host.sh` and `build-image.sh` (which refreshes the TFTP copy
+   on every image build).
+
+SSH debug access: the image bakes the builder key into
+`/root/.ssh/authorized_keys` (dir 700, file 600, root-owned) with
+`PermitRootLogin prohibit-password`. A deployment-time report said the
+booted client rejected the key; re-checked Dec 24, 2026 against the
+current image, key login as root works — verified live against the
+running pxe-test client, and against the image's own sshd run from the
+build rootfs (Accepted publickey, PAM account success). No defect was
+found in the build script's key handling, and that code is unchanged.

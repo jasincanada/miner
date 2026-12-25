@@ -207,6 +207,10 @@ mksquashfs "$ROOTFS" "$WWW/rootfs.squashfs" -comp gzip -noappend \
   -e boot proc sys dev run tmp
 
 cp "$IMG_DIR/../tftp/boot.ipxe" "$TFTP/boot.ipxe"
+# autoexec.ipxe is iPXE's fallback name for the boot script; keep it in
+# step, and keep both world-readable for the TFTP daemon (see setup-host.sh).
+cp "$IMG_DIR/../tftp/boot.ipxe" "$TFTP/autoexec.ipxe"
+chmod 644 "$TFTP/boot.ipxe" "$TFTP/autoexec.ipxe"
 cp "$IMG_DIR/../tftp/boot.ipxe" "$WWW/boot.ipxe" 2>/dev/null || true
 
 echo "== artifacts =="
